@@ -3,7 +3,7 @@ import { useEffect } from "react";
 // Canonical production origin. All canonical/OG URLs resolve against this so
 // search engines see a single, consistent host (no www/non-www duplication).
 const SITE_ORIGIN = "https://www.homelandgroupindia.com";
-const DEFAULT_IMAGE = `${SITE_ORIGIN}/homeland-logo.webp`;
+const DEFAULT_IMAGE = `${SITE_ORIGIN}/og-image.jpg`;
 const SITE_NAME = "Homeland Group Mohali";
 
 // Update (or create) a single <meta> tag in <head> IN PLACE. Updating the
