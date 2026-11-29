@@ -1,0 +1,8 @@
+crons:
+  - name: run-promotions
+    description: "Auto-runs every scheduled promotion whose time has arrived, across all platforms"
+    cron: "*/15 * * * *"
+    endpoint: "{{BASE_URL}}/api/cron/run-promotions"
+    method: POST
+    # Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+    enabled: true

@@ -1,0 +1,211 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Plus, Pencil, Trash2, Loader2, CalendarClock, BarChart3, Link2 } from "lucide-react";
+import { toast } from "sonner";
+import { adminGetPromotions, adminCreatePromotion, adminUpdatePromotion, adminDeletePromotion } from "@/lib/api";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import FileUpload from "@/components/FileUpload";
+
+// Platform catalogue. `connected:false` => real auto-posting / live stats are
+// wired in Layer B once this platform's credentials & approval are in place.
+const PLATFORMS = [
+  { key: "facebook", label: "Facebook" },
+  { key: "instagram", label: "Instagram" },
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "google_ads", label: "Google Ads" },
+  { key: "linkedin", label: "LinkedIn" },
+  { key: "twitter", label: "X (Twitter)" },
+  { key: "youtube", label: "YouTube" },
+];
+const PLABEL = PLATFORMS.reduce((m, p) => { m[p.key] = p.label; return m; }, {});
+const STATUSES = ["draft", "scheduled", "posted", "failed"];
+const STATUS_STYLE = {
+  draft: "bg-white/10 text-[color:var(--lux-ivory)]/70",
+  scheduled: "bg-[rgba(212,175,55,0.16)] text-gold",
+  posted: "bg-emerald-500/15 text-emerald-300",
+  failed: "bg-red-500/15 text-red-300",
+};
+const emptyInsights = () => PLATFORMS.reduce((m, p) => { m[p.key] = { reach: 0, clicks: 0, leads: 0, spend: 0 }; return m; }, {});
+const EMPTY = { title: "", message: "", image: "", platforms: [], scheduled_at: "", status: "draft", insights: emptyInsights() };
+
+const cls = "w-full rounded-lg bg-[color:var(--lux-charcoal)] border border-[color:var(--border-hairline)] px-3 py-2.5 text-sm text-ivory placeholder:text-[color:var(--lux-ivory)]/40 focus:outline-none focus:ring-2 focus:ring-[rgba(212,175,55,0.35)]";
+const lbl = "text-xs text-platinum mb-1 block";
+const fmtDate = (v) => (v ? new Date(v).toLocaleString() : "Not scheduled");
+
+export default function AdminPromotions() {
+  const [list, setList] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(EMPTY);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => adminGetPromotions().then(setList).catch(() => toast.error("Failed to load promotions")), []);
+  useEffect(() => { load(); }, [load]);
+
+  const openCreate = () => { setEditing(null); setForm({ ...EMPTY, insights: emptyInsights() }); setOpen(true); };
+  const openEdit = (p) => { setEditing(p); setForm({ ...EMPTY, ...p, insights: { ...emptyInsights(), ...(p.insights || {}) } }); setOpen(true); };
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const togglePlatform = (key) => setForm((f) => ({ ...f, platforms: f.platforms.includes(key) ? f.platforms.filter((x) => x !== key) : [...f.platforms, key] }));
+  const setInsight = (pk, field, v) => setForm((f) => ({ ...f, insights: { ...f.insights, [pk]: { ...f.insights[pk], [field]: Number(v) || 0 } } }));
+
+  const save = async () => {
+    if (!form.title) { toast.error("Campaign title is required"); return; }
+    if (form.platforms.length === 0) { toast.error("Pick at least one platform"); return; }
+    setSaving(true);
+    try {
+      if (editing) { await adminUpdatePromotion(editing.id, form); toast.success("Campaign saved"); }
+      else { await adminCreatePromotion(form); toast.success("Campaign created"); }
+      setOpen(false); load();
+    } catch { toast.error("Save failed"); } finally { setSaving(false); }
+  };
+  const del = async (id) => { try { await adminDeletePromotion(id); toast.success("Deleted"); load(); } catch { toast.error("Delete failed"); } };
+
+  // Aggregate insights per platform across all campaigns for the comparison view.
+  const comparison = useMemo(() => {
+    const totals = PLATFORMS.map((p) => ({ ...p, reach: 0, clicks: 0, leads: 0, spend: 0, campaigns: 0 }));
+    const byKey = totals.reduce((m, t) => { m[t.key] = t; return m; }, {});
+    for (const c of list) {
+      for (const pk of c.platforms || []) {
+        const t = byKey[pk]; if (!t) continue;
+        t.campaigns += 1;
+        const ins = (c.insights && c.insights[pk]) || {};
+        t.reach += Number(ins.reach) || 0; t.clicks += Number(ins.clicks) || 0;
+        t.leads += Number(ins.leads) || 0; t.spend += Number(ins.spend) || 0;
+      }
+    }
+    return totals;
+  }, [list]);
+  const maxReach = Math.max(1, ...comparison.map((c) => c.reach));
+
+  return (
+    <div data-testid="admin-promotions">
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="font-display text-3xl text-ivory">Promotions</h1>
+          <p className="text-sm text-[color:var(--lux-ivory)]/60 mt-1">Schedule multi-platform campaigns and compare how each channel performs.</p>
+        </div>
+        <button onClick={openCreate} data-testid="admin-promo-create" className="inline-flex items-center gap-2 rounded-xl border gold-line bg-[rgba(212,175,55,0.08)] px-4 py-2.5 text-sm font-semibold text-gold hover:bg-[rgba(212,175,55,0.16)]"><Plus className="h-4 w-4" /> New Campaign</button>
+      </div>
+
+      {/* Connection notice (Layer B) */}
+      <div className="mt-5 rounded-xl border border-[color:var(--border-hairline)] bg-[rgba(212,175,55,0.05)] px-4 py-3 text-xs text-[color:var(--lux-ivory)]/65 flex items-start gap-2">
+        <Link2 className="h-4 w-4 text-gold shrink-0 mt-0.5" />
+        <span>Campaigns and the comparison below work now. Real auto-posting and live stat syncing turn on per platform once that platform's business account is connected — until then, enter each platform's numbers manually to compare.</span>
+      </div>
+
+      {/* Comparison dashboard */}
+      <section className="mt-8">
+        <div className="flex items-center gap-2 mb-4"><BarChart3 className="h-5 w-5 text-gold" /><h2 className="font-display text-xl text-ivory">Platform comparison</h2></div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="promo-comparison">
+          {comparison.map((c) => (
+            <div key={c.key} className="rounded-2xl bg-glass hairline p-5">
+              <div className="flex items-center justify-between">
+                <span className="text-ivory font-semibold text-sm">{c.label}</span>
+                <span className="text-[11px] text-[color:var(--lux-ivory)]/45">{c.campaigns} campaign{c.campaigns === 1 ? "" : "s"}</span>
+              </div>
+              <div className="mt-3 h-2 rounded-full bg-white/5 overflow-hidden"><div className="h-full rounded-full bg-gold" style={{ width: `${Math.round((c.reach / maxReach) * 100)}%` }} /></div>
+              <div className="mt-4 grid grid-cols-4 gap-2 text-center">
+                <Metric label="Reach" value={c.reach} />
+                <Metric label="Clicks" value={c.clicks} />
+                <Metric label="Leads" value={c.leads} />
+                <Metric label="Spend" value={c.spend} prefix="\u20B9" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* Campaign list */}
+      <section className="mt-10">
+        <div className="flex items-center gap-2 mb-4"><CalendarClock className="h-5 w-5 text-gold" /><h2 className="font-display text-xl text-ivory">Scheduled campaigns</h2></div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          {list.map((p) => (
+            <div key={p.id} className="rounded-2xl bg-glass hairline overflow-hidden flex flex-col" data-testid={`promo-card-${p.id}`}>
+              {p.image && <div className="aspect-[16/10] overflow-hidden bg-[color:var(--lux-graphite)]"><img src={p.image} alt={p.title} className="h-full w-full object-cover" /></div>}
+              <div className="p-4 flex flex-col flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-ivory font-semibold text-sm leading-snug">{p.title}</div>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] uppercase tracking-wider ${STATUS_STYLE[p.status] || STATUS_STYLE.draft}`}>{p.status}</span>
+                </div>
+                <div className="text-xs text-[color:var(--lux-ivory)]/45 mt-1 flex items-center gap-1"><CalendarClock className="h-3 w-3" /> {fmtDate(p.scheduled_at)}</div>
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {(p.platforms || []).map((pk) => <span key={pk} className="rounded-full bg-white/5 text-[color:var(--lux-ivory)]/70 text-[10px] px-2 py-0.5">{PLABEL[pk] || pk}</span>)}
+                </div>
+                {p.message && <p className="mt-3 text-xs text-[color:var(--lux-ivory)]/55 line-clamp-2">{p.message}</p>}
+                <div className="flex gap-2 mt-4 pt-3 border-t border-[color:var(--border-hairline)]">
+                  <button onClick={() => openEdit(p)} data-testid={`promo-edit-${p.id}`} className="h-8 w-8 grid place-items-center rounded-lg bg-white/5 text-ivory hover:text-gold"><Pencil className="h-4 w-4" /></button>
+                  <button onClick={() => del(p.id)} data-testid={`promo-delete-${p.id}`} className="h-8 w-8 grid place-items-center rounded-lg bg-white/5 text-ivory hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
+                </div>
+              </div>
+            </div>
+          ))}
+          {list.length === 0 && <div className="col-span-full text-center py-16 text-[color:var(--lux-ivory)]/50">No campaigns yet. Create your first campaign to schedule and compare.</div>}
+        </div>
+      </section>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto bg-[color:var(--lux-charcoal)] border-[color:var(--border-hairline)] text-ivory">
+          <DialogHeader><DialogTitle className="font-display text-2xl">{editing ? "Edit Campaign" : "New Campaign"}</DialogTitle></DialogHeader>
+          <div className="space-y-4 mt-2">
+            <div><label className={lbl}>Campaign title *</label><input className={cls} value={form.title} onChange={(e) => set("title", e.target.value)} data-testid="promo-title" placeholder="e.g. Homeland Regalia launch offer" /></div>
+            <div><label className={lbl}>Promotion message</label><textarea rows={3} className={cls} value={form.message} onChange={(e) => set("message", e.target.value)} data-testid="promo-message" placeholder="The text that will be posted / promoted" /></div>
+            <FileUpload label="Creative image (upload or URL)" value={form.image} onChange={(v) => set("image", v)} testid="promo-image" />
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div><label className={lbl}>Schedule date & time</label><input type="datetime-local" className={cls} value={form.scheduled_at} onChange={(e) => set("scheduled_at", e.target.value)} data-testid="promo-schedule" /></div>
+              <div>
+                <label className={lbl}>Status</label>
+                <Select value={form.status} onValueChange={(v) => set("status", v)}>
+                  <SelectTrigger className={cls} data-testid="promo-status"><SelectValue /></SelectTrigger>
+                  <SelectContent className="bg-[color:var(--lux-charcoal)] border-[color:var(--border-hairline)] text-ivory">{STATUSES.map((s) => <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            </div>
+            <div>
+              <label className={lbl}>Platforms *</label>
+              <div className="flex flex-wrap gap-2" data-testid="promo-platforms">
+                {PLATFORMS.map((p) => {
+                  const on = form.platforms.includes(p.key);
+                  return (
+                    <button type="button" key={p.key} onClick={() => togglePlatform(p.key)} data-testid={`promo-platform-${p.key}`}
+                      className={`rounded-full px-3 py-1.5 text-xs font-medium border transition-colors ${on ? "bg-gold text-[color:var(--lux-obsidian)] border-[color:var(--border-gold)]" : "bg-white/5 text-[color:var(--lux-ivory)]/70 border-[color:var(--border-hairline)] hover:text-gold"}`}>
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            {form.platforms.length > 0 && (
+              <div>
+                <label className={lbl}>Insights per platform (reach / clicks / leads / spend)</label>
+                <div className="space-y-2">
+                  {form.platforms.map((pk) => (
+                    <div key={pk} className="grid grid-cols-5 items-center gap-2">
+                      <span className="text-xs text-ivory">{PLABEL[pk]}</span>
+                      {["reach", "clicks", "leads", "spend"].map((field) => (
+                        <input key={field} type="number" min="0" className={cls} placeholder={field}
+                          value={form.insights[pk]?.[field] ?? 0}
+                          onChange={(e) => setInsight(pk, field, e.target.value)}
+                          data-testid={`promo-insight-${pk}-${field}`} />
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="flex justify-end gap-3 mt-6">
+            <button onClick={() => setOpen(false)} className="rounded-xl bg-white/5 px-5 py-2.5 text-sm text-ivory">Cancel</button>
+            <button onClick={save} disabled={saving} data-testid="promo-save" className="inline-flex items-center gap-2 rounded-xl border gold-line bg-[rgba(212,175,55,0.08)] px-5 py-2.5 text-sm font-semibold text-gold hover:bg-[rgba(212,175,55,0.16)] disabled:opacity-60">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Save Campaign</button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+const Metric = ({ label, value, prefix = "" }) => (
+  <div className="rounded-lg bg-white/5 py-2">
+    <div className="text-sm font-semibold text-ivory">{prefix}{Number(value).toLocaleString()}</div>
+    <div className="text-[10px] uppercase tracking-wider text-[color:var(--lux-ivory)]/45">{label}</div>
+  </div>
+);

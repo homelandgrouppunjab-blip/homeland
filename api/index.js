@@ -857,6 +857,100 @@ r.delete("/admin/updates/:id", requireAdmin, wrap(async (req, res) => {
   res.json({ success: true });
 }));
 
+// -------- Admin: promotions (multi-platform campaign scheduler + insights) --------
+// Layer A: full CRUD, multi-platform targeting, scheduling and a comparison
+// dashboard (insights entered here). Layer B wires each platform's real
+// auto-posting + live stats once that platform's credentials are connected.
+const PROMO_PLATFORMS = ["facebook", "instagram", "whatsapp", "google_ads", "linkedin", "twitter", "youtube"];
+const promoDefaults = (b) => {
+  const platforms = Array.isArray(b.platforms) ? b.platforms.filter((p) => PROMO_PLATFORMS.includes(p)) : [];
+  // Per-platform insight numbers (admin-entered in Layer A, auto-pulled in Layer B).
+  const insights = {};
+  for (const p of PROMO_PLATFORMS) {
+    const src = (b.insights && b.insights[p]) || {};
+    insights[p] = {
+      reach: Number(src.reach) || 0,
+      clicks: Number(src.clicks) || 0,
+      leads: Number(src.leads) || 0,
+      spend: Number(src.spend) || 0,
+    };
+  }
+  return {
+    title: b.title, message: b.message || "", image: b.image || "",
+    platforms, scheduled_at: b.scheduled_at || "",
+    status: ["draft", "scheduled", "posted", "failed"].includes(b.status) ? b.status : "draft",
+    insights,
+  };
+};
+r.get("/admin/promotions", requireAdmin, wrap(async (req, res) => {
+  const db = await getDb();
+  const docs = await db.collection("promotions").find({}, { projection: { _id: 0 } }).toArray();
+  docs.sort((a, b) => (b.scheduled_at || b.created_at || "").localeCompare(a.scheduled_at || a.created_at || ""));
+  res.json(docs);
+}));
+r.post("/admin/promotions", requireAdmin, wrap(async (req, res) => {
+  const db = await getDb();
+  const data = promoDefaults(req.body || {});
+  if (!data.title) return res.status(400).json({ detail: "Title is required" });
+  const doc = { ...data, id: uuid(), created_at: nowIso(), updated_at: nowIso() };
+  await db.collection("promotions").insertOne({ ...doc });
+  res.json(doc);
+}));
+r.put("/admin/promotions/:id", requireAdmin, wrap(async (req, res) => {
+  const db = await getDb();
+  const existing = await db.collection("promotions").findOne({ id: req.params.id }, { projection: { _id: 0 } });
+  if (!existing) return res.status(404).json({ detail: "Promotion not found" });
+  const data = promoDefaults(req.body || {});
+  if (!data.title) return res.status(400).json({ detail: "Title is required" });
+  const doc = { ...data, id: req.params.id, created_at: existing.created_at || nowIso(), updated_at: nowIso() };
+  await db.collection("promotions").replaceOne({ id: req.params.id }, { ...doc });
+  res.json(doc);
+}));
+r.delete("/admin/promotions/:id", requireAdmin, wrap(async (req, res) => {
+  const db = await getDb();
+  const del = await db.collection("promotions").deleteOne({ id: req.params.id });
+  if (!del.deletedCount) return res.status(404).json({ detail: "Promotion not found" });
+  res.json({ success: true });
+}));
+
+// -------- Scheduler webhook: auto-run DUE promotions (platform cron) --------
+// Processes EVERY promotion whose scheduled time has passed (multiple projects
+// at once), marking each posted and recording a per-platform result. Real
+// posting to each platform (Google/Meta/etc.) activates in Layer B once that
+// platform is connected; until then each target is recorded as pending.
+let _lastCronRun = null;
+async function processDuePromotions(runId) {
+  if (runId && _lastCronRun === runId) return; // idempotent per delivery
+  _lastCronRun = runId;
+  const db = await getDb();
+  const scheduled = await db.collection("promotions").find({ status: "scheduled" }, { projection: { _id: 0 } }).toArray();
+  const now = Date.now();
+  const due = scheduled.filter((p) => p.scheduled_at && new Date(p.scheduled_at).getTime() <= now);
+  for (const p of due) {
+    const postedAt = nowIso();
+    const post_results = {};
+    for (const pk of (p.platforms || [])) post_results[pk] = { posted_at: postedAt, status: "pending_connection" };
+    await db.collection("promotions").replaceOne({ id: p.id }, { ...p, status: "posted", posted_at: postedAt, post_results, updated_at: postedAt });
+    console.log(`[cron] promotion '${p.title}' auto-posted to: ${(p.platforms || []).join(", ") || "(none)"}`);
+  }
+  console.log(`[cron] run ${runId || "manual"}: ${due.length} due promotion(s) processed`);
+  return due.length;
+}
+r.post("/cron/run-promotions", wrap(async (req, res) => {
+  // Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
+  const { timingSafeEqual } = require("crypto");
+  const secret = process.env.WEBHOOK_CRON_SECRET || "";
+  const auth = req.headers.authorization || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  const ok = secret && token &&
+    Buffer.from(token).length === Buffer.from(secret).length &&
+    timingSafeEqual(Buffer.from(token), Buffer.from(secret));
+  if (!ok) return res.status(401).json({ detail: "Unauthorized" });
+  const runId = req.headers["x-webhook-id"] || (req.body && req.body.run_id) || uuid();
+  res.status(202).json({ accepted: true, run_id: runId });
+  setImmediate(() => { processDuePromotions(runId).catch((e) => console.error("[cron] promotions run failed:", e.message)); });
+}));
+
 // -------- Admin: AI design assistant --------
 r.post("/admin/ai/design", requireAdmin, wrap(async (req, res) => {
   const db = await getDb();
@@ -1182,6 +1276,19 @@ function startBackgroundServices() {
     console.log(`[reminders] scheduled daily at 07:00 ${tz}`);
   } catch (e) {
     console.error("[reminders] scheduler not started:", e.message);
+  }
+
+  // In-process promotion scheduler — runs on ANY host (incl. Hostinger, which
+  // does not fire .emergent/crons.yml). Every 15 min it auto-runs due campaigns.
+  try {
+    const cron = require("node-cron");
+    cron.schedule("*/15 * * * *", async () => {
+      try { await processDuePromotions(null); }
+      catch (e) { console.error("[promotions] scheduler run failed:", e.message); }
+    });
+    console.log("[promotions] in-process scheduler active (every 15 min)");
+  } catch (e) {
+    console.error("[promotions] scheduler not started:", e.message);
   }
 }
 

@@ -63,6 +63,10 @@ export const adminDeletePost = (id) => client.delete(`/admin/posts/${id}`).then(
 export const adminGetUpdates = () => client.get("/admin/updates").then((r) => r.data);export const adminCreateUpdate = (p) => client.post("/admin/updates", p).then((r) => r.data);
 export const adminUpdateUpdate = (id, p) => client.put(`/admin/updates/${id}`, p).then((r) => r.data);
 export const adminDeleteUpdate = (id) => client.delete(`/admin/updates/${id}`).then((r) => r.data);
+export const adminGetPromotions = () => client.get("/admin/promotions").then((r) => r.data);
+export const adminCreatePromotion = (p) => client.post("/admin/promotions", p).then((r) => r.data);
+export const adminUpdatePromotion = (id, p) => client.put(`/admin/promotions/${id}`, p).then((r) => r.data);
+export const adminDeletePromotion = (id) => client.delete(`/admin/promotions/${id}`).then((r) => r.data);
 export const adminAiDesign = (prompt) => client.post("/admin/ai/design", { prompt }).then((r) => r.data);
 
 // ---- Sync & health ----

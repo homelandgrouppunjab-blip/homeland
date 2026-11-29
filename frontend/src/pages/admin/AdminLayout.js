@@ -1,6 +1,6 @@
 import React from "react";
 import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
-import { LayoutDashboard, Building2, Inbox, FileText, Users, LogOut, ExternalLink, CalendarClock, Newspaper, Megaphone, RefreshCw } from "lucide-react";
+import { LayoutDashboard, Building2, Inbox, FileText, Users, LogOut, ExternalLink, CalendarClock, Newspaper, Megaphone, RefreshCw, TrendingUp } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 
 const NAV = [
@@ -12,6 +12,7 @@ const NAV = [
   { to: "/admin/team", label: "Team", icon: Users },
   { to: "/admin/blog", label: "Blog", icon: Newspaper },
   { to: "/admin/updates", label: "Updates", icon: Megaphone },
+  { to: "/admin/promotions", label: "Promotions", icon: TrendingUp },
   { to: "/admin/sync", label: "Sync", icon: RefreshCw },
 ];
 

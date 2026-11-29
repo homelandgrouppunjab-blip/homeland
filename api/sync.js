@@ -29,6 +29,12 @@ const errlog = (...a) => console.error("[sync]", ...a);
 
 const truthy = (v) => v === "1" || v === "true" || v === "yes";
 
+// The mirror is OPT-IN: it runs only when MONGO_URL is set AND the operator
+// explicitly turns it on with MONGO_SYNC_ENABLED. This prevents a stray/leftover
+// MONGO_URL (e.g. on a host panel) from silently overwriting the MySQL data —
+// which is the source of truth for this app's content and self-hosted images.
+const mirrorEnabled = () => !!process.env.MONGO_URL && truthy(process.env.MONGO_SYNC_ENABLED || "");
+
 let client = null;
 let running = false;
 let timer = null;
@@ -142,10 +148,14 @@ async function syncOnce() {
   }
 }
 
-// Kick off the mirror if MONGO_URL is configured. Safe to call unconditionally.
+// Kick off the mirror only if explicitly enabled. Safe to call unconditionally.
 function start() {
   if (!process.env.MONGO_URL) {
     log("MONGO_URL not set — Mongo->MySQL mirror disabled (pure MySQL mode)");
+    return;
+  }
+  if (!mirrorEnabled()) {
+    log("MONGO_URL is present but MONGO_SYNC_ENABLED is not set — mirror stays OFF (opt-in) so it cannot overwrite MySQL. Set MONGO_SYNC_ENABLED=1 to enable it deliberately.");
     return;
   }
   if (!MongoClient) {
@@ -170,9 +180,10 @@ module.exports = { start, syncOnce, status, pingMongo };
 // Current mirror configuration + last-run state (for the admin Sync panel).
 function status() {
   return {
-    enabled: !!process.env.MONGO_URL,
+    enabled: mirrorEnabled(),
+    mongoUrlPresent: !!process.env.MONGO_URL,
     driverInstalled: !!MongoClient,
-    sourceOfTruth: process.env.MONGO_URL ? "MongoDB" : "MySQL",
+    sourceOfTruth: mirrorEnabled() ? "MongoDB" : "MySQL",
     intervalSec: parseInt(process.env.MONGO_SYNC_INTERVAL_SEC || "60", 10),
     deleteEnabled: truthy(process.env.MONGO_SYNC_DELETE || ""),
     running,
@@ -186,7 +197,7 @@ function status() {
 
 // Lightweight connectivity check used by /api/health and the admin panel.
 async function pingMongo() {
-  if (!process.env.MONGO_URL) return { configured: false, ok: false };
+  if (!mirrorEnabled()) return { configured: false, ok: false };
   if (!MongoClient) return { configured: true, ok: false, error: "mongodb driver not installed" };
   try {
     const mdb = await getMongoDb();
