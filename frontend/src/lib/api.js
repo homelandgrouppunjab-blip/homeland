@@ -67,6 +67,20 @@ export const adminGetPromotions = () => client.get("/admin/promotions").then((r)
 export const adminCreatePromotion = (p) => client.post("/admin/promotions", p).then((r) => r.data);
 export const adminUpdatePromotion = (id, p) => client.put(`/admin/promotions/${id}`, p).then((r) => r.data);
 export const adminDeletePromotion = (id) => client.delete(`/admin/promotions/${id}`).then((r) => r.data);
+
+// ---- Build history / "What's New" ----
+export const getBuildHistory = () => client.get("/build-history").then((r) => r.data);
+export const adminGetBuildHistory = () => client.get("/admin/build-history").then((r) => r.data);
+export const adminCreateBuildEntry = (p) => client.post("/admin/build-history", p).then((r) => r.data);
+export const adminUpdateBuildEntry = (id, p) => client.put(`/admin/build-history/${id}`, p).then((r) => r.data);
+export const adminDeleteBuildEntry = (id) => client.delete(`/admin/build-history/${id}`).then((r) => r.data);
+
+// ---- Live platform integrations (Meta publish/insights + Google read) ----
+export const adminIntegrationsStatus = () => client.get("/admin/integrations/status").then((r) => r.data);
+export const adminPublishPromotion = (id) => client.post(`/admin/promotions/${id}/publish`).then((r) => r.data);
+export const adminRefreshPromotionInsights = (id) => client.post(`/admin/promotions/${id}/refresh-insights`).then((r) => r.data);
+export const adminSearchConsole = (days = 28) => client.get("/admin/insights/search-console", { params: { days } }).then((r) => r.data);
+export const adminBusinessProfile = () => client.get("/admin/insights/business-profile").then((r) => r.data);
 export const adminAiDesign = (prompt) => client.post("/admin/ai/design", { prompt }).then((r) => r.data);
 
 // ---- Sync & health ----

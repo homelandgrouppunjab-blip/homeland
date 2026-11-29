@@ -37,6 +37,7 @@ import AdminTeam from "@/pages/admin/AdminTeam";
 import AdminBlog from "@/pages/admin/AdminBlog";
 import AdminUpdates from "@/pages/admin/AdminUpdates";
 import AdminPromotions from "@/pages/admin/AdminPromotions";
+import AdminBuildHistory from "@/pages/admin/AdminBuildHistory";
 import AdminSync from "@/pages/admin/AdminSync";
 import ThemeApplier from "@/components/ThemeApplier";
 import { UserProvider } from "@/context/UserAuthContext";
@@ -83,6 +84,7 @@ function App() {
                 <Route path="/admin/blog" element={<AdminBlog />} />
                 <Route path="/admin/updates" element={<AdminUpdates />} />
                 <Route path="/admin/promotions" element={<AdminPromotions />} />
+                <Route path="/admin/build-history" element={<AdminBuildHistory />} />
                 <Route path="/admin/sync" element={<AdminSync />} />
               </Route>
             </Route>

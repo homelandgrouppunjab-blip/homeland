@@ -1,30 +1,26 @@
 [
   {
-    "content": "Create build history data (public entries + milestones, categorised, dated)",
+    "content": "Build editable admin-only Build Log / What's New (backend CRUD + admin page + public page reads from DB)",
     "status": "completed"
   },
   {
-    "content": "Build public What's New page component matching site theme",
+    "content": "Meta integration adapter (publish FB/IG + insights) wired into scheduler + admin UI, env-gated",
     "status": "completed"
   },
   {
-    "content": "Add /whats-new route in App.js",
+    "content": "Google Search Console + Business Profile read-only insights (admin panel), rank-tracking caveat shown",
     "status": "completed"
   },
   {
-    "content": "Add footer link to What's New",
-    "status": "completed"
-  },
-  {
-    "content": "Create BUILD_HISTORY.md at project root",
-    "status": "completed"
-  },
-  {
-    "content": "Add /whats-new to sitemap.xml + backend sitemap",
-    "status": "completed"
-  },
-  {
-    "content": "Compile + build + screenshot verify (desktop & mobile)",
+    "content": "Verify new admin UI (Build Log + Promotions integrations) with testing agent",
     "status": "in_progress"
+  },
+  {
+    "content": "Rebuild Hostinger ZIP with all new code",
+    "status": "completed"
+  },
+  {
+    "content": "Request Meta + Google credentials from user (secure card)",
+    "status": "pending"
   }
 ]

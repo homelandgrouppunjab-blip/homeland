@@ -10,7 +10,7 @@ const crypto = require("crypto");
 const COLLECTIONS = [
   "admins", "faqs", "leads", "posts", "projects", "site_content",
   "site_visits", "team", "updates", "uploads", "user_sessions", "users",
-  "promotions",
+  "promotions", "build_history",
 ];
 
 let pool = null;

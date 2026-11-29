@@ -14,6 +14,17 @@ const seed = require("./seed-data.json");
 const { sendEmail } = require("./email");
 const mysqlDb = require("./db");
 const sync = require("./sync");
+const integrations = require("./integrations");
+
+// Build an absolute, public HTTPS URL for an asset path. Meta requires public
+// image URLs; PUBLIC_SITE_URL should be the live domain on Hostinger.
+const PUBLIC_SITE_URL = (process.env.PUBLIC_SITE_URL || process.env.SITE_URL || "").replace(/\/$/, "");
+function absoluteUrl(p) {
+  if (!p) return "";
+  if (/^https?:\/\//i.test(p)) return p;
+  if (!PUBLIC_SITE_URL) return p; // can't absolutise yet
+  return `${PUBLIC_SITE_URL}${p.startsWith("/") ? "" : "/"}${p}`;
+}
 
 // ---- Build / version marker (lets the owner confirm the live site is the real
 // Homeland backend and that it is running the latest code, not a placeholder). ----
@@ -168,6 +179,7 @@ async function ensureSeed(db) {
   await seedIfEmpty("posts", seed.posts);
   await seedIfEmpty("updates", seed.updates);
   await seedIfEmpty("uploads", seed.uploads);
+  await seedIfEmpty("build_history", seed.build_history);
 }
 
 // ---- Auth ----
@@ -368,6 +380,14 @@ r.get("/updates", wrap(async (req, res) => {
   const q = { published: true };
   const docs = await db.collection("updates").find(q, { projection: { _id: 0 } }).toArray();
   docs.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || (b.date || "").localeCompare(a.date || ""));
+  res.json(docs);
+}));
+
+// Public "What's New" build history (published entries, newest/highest order first).
+r.get("/build-history", wrap(async (req, res) => {
+  const db = await getDb();
+  const docs = await db.collection("build_history").find({ published: { $ne: false } }, { projection: { _id: 0 } }).toArray();
+  docs.sort((a, b) => (b.order ?? 0) - (a.order ?? 0) || (b.created_at || "").localeCompare(a.created_at || ""));
   res.json(docs);
 }));
 
@@ -913,6 +933,53 @@ r.delete("/admin/promotions/:id", requireAdmin, wrap(async (req, res) => {
   res.json({ success: true });
 }));
 
+// -------- Admin: build history / "What's New" (editable public changelog) --------
+const BH_CATEGORIES = ["projects", "images", "database", "seo", "social", "enquiries", "admin", "quality"];
+const bhDefaults = (b) => ({
+  title: (b.title || "").trim(),
+  desc: (b.desc || "").trim(),
+  category: BH_CATEGORIES.includes(b.category) ? b.category : "projects",
+  date: b.date || "",
+  stage: b.stage || "",
+  published: b.published !== false,
+  order: Number.isFinite(Number(b.order)) ? Number(b.order) : 0,
+});
+r.get("/admin/build-history", requireAdmin, wrap(async (req, res) => {
+  const db = await getDb();
+  const docs = await db.collection("build_history").find({}, { projection: { _id: 0 } }).toArray();
+  docs.sort((a, b) => (b.order ?? 0) - (a.order ?? 0) || (b.created_at || "").localeCompare(a.created_at || ""));
+  res.json(docs);
+}));
+r.post("/admin/build-history", requireAdmin, wrap(async (req, res) => {
+  const db = await getDb();
+  const data = bhDefaults(req.body || {});
+  if (!data.title) return res.status(400).json({ detail: "Title is required" });
+  // New entries default to the top unless an explicit order is provided.
+  if (!req.body || req.body.order === undefined || req.body.order === "") {
+    const top = await db.collection("build_history").find({}, { projection: { _id: 0, order: 1 } }).toArray();
+    data.order = (top.reduce((m, d) => Math.max(m, d.order || 0), 0) || 0) + 10;
+  }
+  const doc = { ...data, id: uuid(), created_at: nowIso(), updated_at: nowIso() };
+  await db.collection("build_history").insertOne({ ...doc });
+  res.json(doc);
+}));
+r.put("/admin/build-history/:id", requireAdmin, wrap(async (req, res) => {
+  const db = await getDb();
+  const existing = await db.collection("build_history").findOne({ id: req.params.id }, { projection: { _id: 0 } });
+  if (!existing) return res.status(404).json({ detail: "Entry not found" });
+  const data = bhDefaults({ ...existing, ...req.body });
+  if (!data.title) return res.status(400).json({ detail: "Title is required" });
+  const doc = { ...data, id: req.params.id, created_at: existing.created_at || nowIso(), updated_at: nowIso() };
+  await db.collection("build_history").replaceOne({ id: req.params.id }, { ...doc });
+  res.json(doc);
+}));
+r.delete("/admin/build-history/:id", requireAdmin, wrap(async (req, res) => {
+  const db = await getDb();
+  const del = await db.collection("build_history").deleteOne({ id: req.params.id });
+  if (!del.deletedCount) return res.status(404).json({ detail: "Entry not found" });
+  res.json({ success: true });
+}));
+
 // -------- Scheduler webhook: auto-run DUE promotions (platform cron) --------
 // Processes EVERY promotion whose scheduled time has passed (multiple projects
 // at once), marking each posted and recording a per-platform result. Real
@@ -927,14 +994,34 @@ async function processDuePromotions(runId) {
   const now = Date.now();
   const due = scheduled.filter((p) => p.scheduled_at && new Date(p.scheduled_at).getTime() <= now);
   for (const p of due) {
-    const postedAt = nowIso();
-    const post_results = {};
-    for (const pk of (p.platforms || [])) post_results[pk] = { posted_at: postedAt, status: "pending_connection" };
-    await db.collection("promotions").replaceOne({ id: p.id }, { ...p, status: "posted", posted_at: postedAt, post_results, updated_at: postedAt });
-    console.log(`[cron] promotion '${p.title}' auto-posted to: ${(p.platforms || []).join(", ") || "(none)"}`);
+    await publishPromotion(p, db);
   }
   console.log(`[cron] run ${runId || "manual"}: ${due.length} due promotion(s) processed`);
   return due.length;
+}
+
+// Publish ONE promotion to each of its selected platforms. Platforms with a
+// live adapter + credentials post for real and store the returned post IDs;
+// others are recorded as "pending_connection". Overall status is "posted" if
+// anything posted, "failed" if every attempt failed, else "posted" (pending ok).
+async function publishPromotion(p, db) {
+  db = db || (await getDb());
+  const postedAt = nowIso();
+  const imageUrl = absoluteUrl(p.image);
+  const post_results = {};
+  let anyPosted = false, anyFailed = false, anyPending = false;
+  for (const pk of (p.platforms || [])) {
+    const r = await integrations.publishToPlatform(pk, { imageUrl, message: p.message || p.title || "" });
+    post_results[pk] = { ...r, posted_at: postedAt };
+    if (r.status === "posted") anyPosted = true;
+    else if (r.status === "failed") anyFailed = true;
+    else anyPending = true;
+    console.log(`[publish] '${p.title}' -> ${pk}: ${r.status}${r.error ? " (" + r.error + ")" : ""}`);
+  }
+  const status = anyPosted ? "posted" : anyFailed && !anyPending ? "failed" : "posted";
+  const doc = { ...p, status, posted_at: postedAt, post_results, updated_at: postedAt };
+  await db.collection("promotions").replaceOne({ id: p.id }, { ...doc });
+  return doc;
 }
 r.post("/cron/run-promotions", wrap(async (req, res) => {
   // Cron endpoints must ack 2xx immediately; enqueue/background the actual work.
@@ -949,6 +1036,60 @@ r.post("/cron/run-promotions", wrap(async (req, res) => {
   const runId = req.headers["x-webhook-id"] || (req.body && req.body.run_id) || uuid();
   res.status(202).json({ accepted: true, run_id: runId });
   setImmediate(() => { processDuePromotions(runId).catch((e) => console.error("[cron] promotions run failed:", e.message)); });
+}));
+
+// -------- Admin: live platform integrations (Meta publish/insights + Google) --------
+// Which platforms can really publish / report right now (credential-gated).
+r.get("/admin/integrations/status", requireAdmin, wrap(async (req, res) => {
+  res.json({ platforms: integrations.platformStatus(), public_site_url: PUBLIC_SITE_URL || null });
+}));
+
+// Publish a specific promotion NOW (real posting where connected).
+r.post("/admin/promotions/:id/publish", requireAdmin, wrap(async (req, res) => {
+  const db = await getDb();
+  const p = await db.collection("promotions").findOne({ id: req.params.id }, { projection: { _id: 0 } });
+  if (!p) return res.status(404).json({ detail: "Promotion not found" });
+  const doc = await publishPromotion(p, db);
+  res.json(doc);
+}));
+
+// Pull live insights for a published promotion's Meta posts into its insights.
+r.post("/admin/promotions/:id/refresh-insights", requireAdmin, wrap(async (req, res) => {
+  const db = await getDb();
+  const p = await db.collection("promotions").findOne({ id: req.params.id }, { projection: { _id: 0 } });
+  if (!p) return res.status(404).json({ detail: "Promotion not found" });
+  const insights = { ...(p.insights || {}) };
+  const results = {};
+  for (const [pk, pr] of Object.entries(p.post_results || {})) {
+    const postId = pk === "facebook" ? pr.post_id : pk === "instagram" ? pr.media_id : null;
+    if (!postId) { results[pk] = { skipped: true }; continue; }
+    try {
+      const live = await integrations.getMetaInsights(pk, postId);
+      insights[pk] = { ...(insights[pk] || {}), reach: live.reach, clicks: live.clicks };
+      results[pk] = { ok: true, ...live };
+    } catch (e) { results[pk] = { ok: false, error: e.message }; }
+  }
+  await db.collection("promotions").updateOne({ id: p.id }, { $set: { insights, insights_updated_at: nowIso() } });
+  res.json({ insights, results });
+}));
+
+// Google Search Console — top queries (clicks/impressions/ctr/avg position).
+r.get("/admin/insights/search-console", requireAdmin, wrap(async (req, res) => {
+  if (!integrations.googleConfigured()) return res.json({ connected: false, note: "Connect Google to see live search performance." });
+  try {
+    const days = parseInt(req.query.days || "28", 10);
+    const data = await integrations.getSearchConsole({ days });
+    res.json({ connected: true, ...data });
+  } catch (e) { res.status(e.status || 502).json({ connected: true, error: e.message }); }
+}));
+
+// Google Business Profile — listing performance summary.
+r.get("/admin/insights/business-profile", requireAdmin, wrap(async (req, res) => {
+  if (!integrations.googleConfigured()) return res.json({ connected: false, note: "Connect Google to see Business Profile stats." });
+  try {
+    const data = await integrations.getBusinessProfile();
+    res.json({ connected: true, ...data });
+  } catch (e) { res.status(e.status || 502).json({ connected: true, error: e.message }); }
 }));
 
 // -------- Admin: AI design assistant --------

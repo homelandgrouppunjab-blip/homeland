@@ -1,25 +1,37 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Sparkles, CheckCircle2, Tag } from "lucide-react";
 import Seo from "@/components/Seo";
 import SectionHeading from "@/components/SectionHeading";
 import FadeUp from "@/components/FadeUp";
 import { CATEGORIES, MILESTONES, CHANGELOG } from "@/data/buildHistory";
+import { getBuildHistory } from "@/lib/api";
 
 const CATEGORY_LABEL = CATEGORIES.reduce((m, c) => { m[c.key] = c.label; return m; }, {});
 
 export default function WhatsNew() {
   const [filter, setFilter] = useState("all");
+  // Live entries from the admin-managed build log; fall back to the bundled
+  // static changelog if the API is unavailable (e.g. first paint / offline).
+  const [all, setAll] = useState(CHANGELOG);
+
+  useEffect(() => {
+    let active = true;
+    getBuildHistory()
+      .then((data) => { if (active && Array.isArray(data) && data.length) setAll(data); })
+      .catch(() => { /* keep static fallback */ });
+    return () => { active = false; };
+  }, []);
 
   const entries = useMemo(
-    () => (filter === "all" ? CHANGELOG : CHANGELOG.filter((e) => e.category === filter)),
-    [filter]
+    () => (filter === "all" ? all : all.filter((e) => e.category === filter)),
+    [filter, all]
   );
 
   // Only show filter chips for categories that actually have entries.
   const activeCategories = useMemo(() => {
-    const present = new Set(CHANGELOG.map((e) => e.category));
+    const present = new Set(all.map((e) => e.category));
     return CATEGORIES.filter((c) => present.has(c.key));
-  }, []);
+  }, [all]);
 
   return (
     <div data-testid="whats-new-page">

@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, Loader2, CalendarClock, BarChart3, Link2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, CalendarClock, BarChart3, Link2, Send, RefreshCw, Search, CheckCircle2, XCircle } from "lucide-react";
 import { toast } from "sonner";
-import { adminGetPromotions, adminCreatePromotion, adminUpdatePromotion, adminDeletePromotion } from "@/lib/api";
+import {
+  adminGetPromotions, adminCreatePromotion, adminUpdatePromotion, adminDeletePromotion,
+  adminIntegrationsStatus, adminPublishPromotion, adminRefreshPromotionInsights,
+  adminSearchConsole, adminBusinessProfile,
+} from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import FileUpload from "@/components/FileUpload";
@@ -38,9 +42,41 @@ export default function AdminPromotions() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState(null);      // platform connection status
+  const [busyId, setBusyId] = useState("");          // card-level action in progress
+  const [google, setGoogle] = useState({ sc: null, gbp: null, loading: false });
 
   const load = useCallback(() => adminGetPromotions().then(setList).catch(() => toast.error("Failed to load promotions")), []);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { adminIntegrationsStatus().then(setStatus).catch(() => {}); }, []);
+
+  const loadGoogle = useCallback(() => {
+    setGoogle((g) => ({ ...g, loading: true }));
+    Promise.all([adminSearchConsole(28).catch(() => null), adminBusinessProfile().catch(() => null)])
+      .then(([sc, gbp]) => setGoogle({ sc, gbp, loading: false }))
+      .catch(() => setGoogle((g) => ({ ...g, loading: false })));
+  }, []);
+  useEffect(() => { loadGoogle(); }, [loadGoogle]);
+
+  const isConnected = (key) => !!(status && status.platforms && status.platforms[key] && status.platforms[key].connected);
+
+  const publishNow = async (p) => {
+    setBusyId(p.id);
+    try {
+      const doc = await adminPublishPromotion(p.id);
+      const results = doc.post_results || {};
+      const posted = Object.values(results).filter((r) => r.status === "posted").length;
+      const pending = Object.values(results).filter((r) => r.status === "pending_connection").length;
+      const failed = Object.values(results).filter((r) => r.status === "failed").length;
+      toast.success(`Published: ${posted} live, ${pending} pending, ${failed} failed`);
+      load();
+    } catch { toast.error("Publish failed"); } finally { setBusyId(""); }
+  };
+  const refreshInsights = async (p) => {
+    setBusyId(p.id);
+    try { await adminRefreshPromotionInsights(p.id); toast.success("Insights refreshed from live platforms"); load(); }
+    catch { toast.error("Could not refresh insights"); } finally { setBusyId(""); }
+  };
 
   const openCreate = () => { setEditing(null); setForm({ ...EMPTY, insights: emptyInsights() }); setOpen(true); };
   const openEdit = (p) => { setEditing(p); setForm({ ...EMPTY, ...p, insights: { ...emptyInsights(), ...(p.insights || {}) } }); setOpen(true); };
@@ -87,11 +123,70 @@ export default function AdminPromotions() {
         <button onClick={openCreate} data-testid="admin-promo-create" className="inline-flex items-center gap-2 rounded-xl border gold-line bg-[rgba(212,175,55,0.08)] px-4 py-2.5 text-sm font-semibold text-gold hover:bg-[rgba(212,175,55,0.16)]"><Plus className="h-4 w-4" /> New Campaign</button>
       </div>
 
-      {/* Connection notice (Layer B) */}
-      <div className="mt-5 rounded-xl border border-[color:var(--border-hairline)] bg-[rgba(212,175,55,0.05)] px-4 py-3 text-xs text-[color:var(--lux-ivory)]/65 flex items-start gap-2">
-        <Link2 className="h-4 w-4 text-gold shrink-0 mt-0.5" />
-        <span>Campaigns and the comparison below work now. Real auto-posting and live stat syncing turn on per platform once that platform's business account is connected — until then, enter each platform's numbers manually to compare.</span>
+      {/* Live connection status */}
+      <div className="mt-5 rounded-xl border border-[color:var(--border-hairline)] bg-[rgba(212,175,55,0.05)] px-4 py-3" data-testid="promo-connections">
+        <div className="flex items-start gap-2 text-xs text-[color:var(--lux-ivory)]/65">
+          <Link2 className="h-4 w-4 text-gold shrink-0 mt-0.5" />
+          <span>Connected platforms publish for real and pull live insights. Platforms still pending show your manually-entered numbers until their business account is connected.</span>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2" data-testid="promo-connection-badges">
+          {PLATFORMS.map((p) => {
+            const on = isConnected(p.key);
+            return (
+              <span key={p.key} className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium ${on ? "bg-emerald-500/15 text-emerald-300" : "bg-white/5 text-[color:var(--lux-ivory)]/55"}`} data-testid={`conn-${p.key}`}>
+                {on ? <CheckCircle2 className="h-3 w-3" /> : <XCircle className="h-3 w-3" />} {p.label}
+              </span>
+            );
+          })}
+        </div>
       </div>
+
+      {/* Google SEO & Business Profile (live, read-only) */}
+      <section className="mt-8" data-testid="google-insights">
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2"><Search className="h-5 w-5 text-gold" /><h2 className="font-display text-xl text-ivory">Google SEO &amp; Business Profile</h2></div>
+          <button onClick={loadGoogle} data-testid="google-refresh" className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-3 py-1.5 text-xs text-ivory hover:text-gold">{google.loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh</button>
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="rounded-2xl bg-glass hairline p-5">
+            <div className="text-ivory font-semibold text-sm mb-3">Search performance (last 28 days)</div>
+            {google.sc && google.sc.connected ? (
+              <div>
+                <div className="grid grid-cols-2 gap-3 mb-4">
+                  <Metric label="Clicks" value={google.sc.totals?.clicks || 0} />
+                  <Metric label="Impressions" value={google.sc.totals?.impressions || 0} />
+                </div>
+                <div className="text-[11px] uppercase tracking-wider text-[color:var(--lux-ivory)]/45 mb-2">Top queries</div>
+                <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                  {(google.sc.rows || []).slice(0, 10).map((row) => (
+                    <div key={row.query} className="flex items-center justify-between gap-3 text-xs">
+                      <span className="text-[color:var(--lux-ivory)]/80 truncate">{row.query}</span>
+                      <span className="shrink-0 text-[color:var(--lux-ivory)]/50">{row.clicks} clk · pos {row.position.toFixed(1)}</span>
+                    </div>
+                  ))}
+                  {(google.sc.rows || []).length === 0 && <div className="text-xs text-[color:var(--lux-ivory)]/50">No query data yet for this period.</div>}
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-[color:var(--lux-ivory)]/55">{google.sc?.error ? `Error: ${google.sc.error}` : "Connect Google Search Console to see live clicks, impressions and average position for the queries your site ranks for."}</p>
+            )}
+          </div>
+          <div className="rounded-2xl bg-glass hairline p-5">
+            <div className="text-ivory font-semibold text-sm mb-3">Business Profile (last 30 days)</div>
+            {google.gbp && google.gbp.connected ? (
+              <div className="grid grid-cols-2 gap-3">
+                <Metric label="Profile views" value={google.gbp.summary?.impressions || 0} />
+                <Metric label="Calls" value={google.gbp.summary?.calls || 0} />
+                <Metric label="Directions" value={google.gbp.summary?.directions || 0} />
+                <Metric label="Website clicks" value={google.gbp.summary?.website_clicks || 0} />
+              </div>
+            ) : (
+              <p className="text-xs text-[color:var(--lux-ivory)]/55">{google.gbp?.error ? `Error: ${google.gbp.error}` : "Connect Google Business Profile to see profile views, calls, direction requests and website clicks for your listing."}</p>
+            )}
+            <p className="mt-3 text-[11px] text-[color:var(--lux-ivory)]/40">Note: Google's official APIs report performance for queries you already rank for — they can't track an arbitrary keyword's position. True keyword rank tracking needs a separate SEO data provider.</p>
+          </div>
+        </div>
+      </section>
 
       {/* Comparison dashboard */}
       <section className="mt-8">
@@ -133,6 +228,9 @@ export default function AdminPromotions() {
                 </div>
                 {p.message && <p className="mt-3 text-xs text-[color:var(--lux-ivory)]/55 line-clamp-2">{p.message}</p>}
                 <div className="flex gap-2 mt-4 pt-3 border-t border-[color:var(--border-hairline)]">
+                  <button onClick={() => publishNow(p)} disabled={busyId === p.id} data-testid={`promo-publish-${p.id}`} title="Publish now" className="inline-flex items-center gap-1.5 rounded-lg bg-[rgba(212,175,55,0.1)] px-2.5 h-8 text-xs font-medium text-gold hover:bg-[rgba(212,175,55,0.2)] disabled:opacity-50">{busyId === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Publish</button>
+                  <button onClick={() => refreshInsights(p)} disabled={busyId === p.id} data-testid={`promo-insights-${p.id}`} title="Refresh live insights" className="h-8 w-8 grid place-items-center rounded-lg bg-white/5 text-ivory hover:text-gold disabled:opacity-50"><RefreshCw className="h-4 w-4" /></button>
+                  <div className="flex-1" />
                   <button onClick={() => openEdit(p)} data-testid={`promo-edit-${p.id}`} className="h-8 w-8 grid place-items-center rounded-lg bg-white/5 text-ivory hover:text-gold"><Pencil className="h-4 w-4" /></button>
                   <button onClick={() => del(p.id)} data-testid={`promo-delete-${p.id}`} className="h-8 w-8 grid place-items-center rounded-lg bg-white/5 text-ivory hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
                 </div>

@@ -1,0 +1,43 @@
+{
+  "summary": "Completed comprehensive testing of new Build History and Promotions features with graceful platform integration fallbacks. All backend APIs pass (15/15 tests), admin UI pages render correctly, public /whats-new displays live data, and all platform integrations show proper 'not connected' status with graceful error handling as expected in preview environment.",
+  "backend_issues": {
+    "critical_bugs": [],
+    "flaky_endpoints": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "Admin login with cookie-based authentication (POST /api/admin/login)",
+    "Public build history returns 14 published entries sorted by order DESC (GET /api/build-history)",
+    "Admin build history CRUD: GET, POST (auto-order to top), PUT (unpublish hides from public), DELETE",
+    "Admin /admin/build-history page renders, create dialog works with title validation, publish/unpublish toggle functional",
+    "Public /whats-new page renders timeline from live API with working category filter chips",
+    "Platform integrations status shows all 9 platforms as disconnected (expected in preview)",
+    "Google Search Console returns {connected:false, note} gracefully without credentials",
+    "Google Business Profile returns {connected:false, note} gracefully without credentials",
+    "Admin /admin/promotions page renders with connection badges (all pending), Google SEO & Business Profile panels show connect prompts without crashing",
+    "Campaign CRUD operations work correctly (create, list, delete)",
+    "POST /api/admin/promotions/:id/publish marks platforms as 'pending_connection' with overall status 'posted' (graceful)",
+    "POST /api/admin/promotions/:id/refresh-insights returns gracefully with skipped status for platforms without post IDs",
+    "All admin UI pages load without runtime errors",
+    "Public What's New page displays 15 entries with functional filter chips",
+    "No crashes or unhandled errors in any tested flow"
+  ],
+  "test_report_links": [
+    "/app/backend_test.py"
+  ],
+  "success_percentage": {
+    "backend": "100% (15/15 tests passed)",
+    "frontend": "100% (all UI tests passed)",
+    "integration": "100% (graceful fallbacks working as expected)"
+  },
+  "updated_files": [
+    "/app/backend_test.py"
+  ],
+  "action_item_for_main_agent": "",
+  "should_call_test_agent_after_fix": false,
+  "should_main_agent_test_itself": false
+}

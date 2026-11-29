@@ -42,6 +42,34 @@ ADMIN_PASSWORD=<your admin password>
 Frontend build: `REACT_APP_BACKEND_URL` must be **blank/unset** so the site calls
 `/api` on its own domain. Do NOT set MONGO_URL (MySQL is the primary DB).
 
+### Optional — marketing integrations (only set when you connect them)
+
+Leave these unset to run normally; campaigns then record each platform as
+"pending" until connected. Add them later to turn on real posting / live stats.
+
+```
+# Used to build public image URLs for social posting
+PUBLIC_SITE_URL=https://homelandgroupindia.com
+
+# Meta (Facebook Page + Instagram Business) — needs Meta App Review
+META_API_VERSION=v21.0
+META_APP_ID=...
+META_APP_SECRET=...
+META_PAGE_ID=...
+META_PAGE_ACCESS_TOKEN=...        # long-lived Page token
+META_IG_USER_ID=...               # Instagram Business account id
+
+# Google (read-only Search Console + Business Profile)
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+GOOGLE_REFRESH_TOKEN=...
+GSC_SITE_URL=sc-domain:homelandgroupindia.com
+GBP_LOCATION_NAME=locations/XXXXXXizedLocationId
+
+# In-process scheduler also supports an external cron webhook (optional)
+WEBHOOK_CRON_SECRET=<long random string>
+```
+
 ---
 
 ## 3. Images — now self-hosted (durable)
