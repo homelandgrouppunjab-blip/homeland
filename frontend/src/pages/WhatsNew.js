@@ -45,6 +45,7 @@ export default function WhatsNew() {
       <section className="relative pt-28 pb-14 border-b border-[color:var(--border-hairline)]">
         <div className="container-lux">
           <SectionHeading
+            as="h1"
             kicker="Build History"
             title="What's New"
             subtitle="A clear, dated record of how this website has grown — from its first pages to the latest refinements. Start with the milestones below, then explore the full changelog."

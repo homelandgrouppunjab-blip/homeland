@@ -21,7 +21,7 @@ export default function Brochures() {
         description="Download detailed brochures for every Homeland Group development — luxury homes and commercial spaces across Mohali, Chandigarh and Punjab."
       />
       <div className="container-lux">
-        <SectionHeading kicker="Download Center" title="Brochure Center" subtitle="Download detailed brochures for every Homeland development." />
+        <SectionHeading as="h1" kicker="Download Center" title="Brochure Center" subtitle="Download detailed brochures for every Homeland development." />
         <div className="mt-8 relative max-w-md">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[color:var(--lux-ivory)]/50" />
           <input data-testid="brochures-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search brochures…" className="w-full rounded-xl bg-[color:var(--lux-charcoal)] border border-[color:var(--border-hairline)] pl-10 pr-4 py-3 text-sm text-ivory placeholder:text-[color:var(--lux-ivory)]/40 focus:outline-none focus:ring-2 focus:ring-[rgba(212,175,55,0.35)]" />

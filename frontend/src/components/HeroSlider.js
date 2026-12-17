@@ -55,7 +55,7 @@ export const HeroSlider = ({ projects = [] }) => {
             {p.logo_image ? (
               <LogoPlaque src={p.logo_image} alt={p.name} size="lg" />
             ) : (
-              <h1 className="hero-text font-display text-4xl sm:text-6xl lg:text-7xl leading-[1.02]">{p.name}</h1>
+              <h2 className="hero-text font-display text-4xl sm:text-6xl lg:text-7xl leading-[1.02]">{p.name}</h2>
             )}
             <p className="hero-text mt-4 text-base sm:text-lg opacity-90 max-w-2xl">{p.tagline}</p>
             <div className="mt-8 flex flex-wrap items-center gap-3">

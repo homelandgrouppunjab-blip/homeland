@@ -70,6 +70,41 @@ async function callLLM(messages, { provider = "openai", model = "gpt-5.4", tempe
   return data?.choices?.[0]?.message?.content || "";
 }
 
+// ---- AI auto-SEO engine ----------------------------------------------------
+// Generates optimised SEO metadata + a social caption for a piece of content
+// (blog post, project, update) using the Emergent Universal Key. Returns a
+// normalised object and never throws into the caller (safe to await on save).
+function parseJsonLoose(txt) {
+  if (!txt) return null;
+  let s = String(txt).trim().replace(/^```(?:json)?/i, "").replace(/```$/,"").trim();
+  const a = s.indexOf("{"), b = s.lastIndexOf("}");
+  if (a !== -1 && b !== -1) s = s.slice(a, b + 1);
+  try { return JSON.parse(s); } catch { return null; }
+}
+
+async function generateSeo({ kind = "blog post", title = "", body = "", extra = "" }) {
+  if (!EMERGENT_LLM_KEY) throw new Error("AI is not configured");
+  const brand = "Homeland Group, a premium real-estate developer in Mohali / Chandigarh tri-city, India";
+  const sys = `You are an expert real-estate SEO copywriter for ${brand}. ` +
+    `Write accurate, non-spammy SEO metadata. Never invent prices, RERA numbers or facts not present in the input. ` +
+    `Return ONLY a JSON object with keys: meta_title (<=60 chars, compelling), meta_description (140-160 chars), ` +
+    `keywords (array of 6-10 lowercase phrases incl. location terms), social_caption (1-2 sentences for Instagram/Facebook with 3-5 relevant hashtags). No markdown, no commentary.`;
+  const user = `Content type: ${kind}\nTitle: ${title}\n${extra ? extra + "\n" : ""}Body:\n${String(body).slice(0, 4000)}`;
+  const out = await callLLM(
+    [{ role: "system", content: sys }, { role: "user", content: user }],
+    { provider: "openai", model: "gpt-5.4", temperature: 0.6 }
+  );
+  const j = parseJsonLoose(out) || {};
+  const clip = (s, n) => String(s || "").replace(/\s+/g, " ").trim().slice(0, n);
+  return {
+    meta_title: clip(j.meta_title || title, 70),
+    meta_description: clip(j.meta_description, 180),
+    keywords: Array.isArray(j.keywords) ? j.keywords.map((k) => clip(k, 50)).filter(Boolean).slice(0, 12) : [],
+    social_caption: clip(j.social_caption, 400),
+    generated_at: nowIso(),
+  };
+}
+
 // ---- Site-visit reminders (email the sales team on the morning of each visit) ----
 function escapeHtml(s) {
   return String(s == null ? "" : s)
@@ -544,6 +579,8 @@ r.post("/leads", wrap(async (req, res) => {
     preferred_contact_time: b.preferred_contact_time || "", status: "new", created_at: nowIso(),
     email_lower: String(b.email || "").toLowerCase(),
     user_id: u ? u.user_id : null,
+    // Attribution for the promotions lead-generation comparison.
+    city: b.city || "", source: b.source || b.utm_source || "website", campaign: b.campaign || b.utm_campaign || "",
   };
   if (!b.website) await db.collection("leads").insertOne({ ...lead });
   res.json(lead);
@@ -594,6 +631,7 @@ r.get("/admin/me", requireAdmin, (req, res) => res.json(req.admin));
 r.post("/admin/sync/run", requireAdmin, wrap(async (req, res) => {
   const result = await sync.syncOnce();
   if (result && result.ok === false) return res.status(502).json({ detail: "Sync failed: " + result.error });
+  if (result && result.disabled) return res.status(409).json({ detail: result.reason || "Mongo mirror is off. MySQL is the source of truth." });
   res.json(result);
 }));
 
@@ -812,10 +850,31 @@ const postDefaults = (b) => ({
   title: b.title, slug: b.slug || slugify(b.title), category: b.category || "Blog", excerpt: b.excerpt || "",
   content: b.content || "", cover_image: b.cover_image || "", author: b.author || "Homeland Group",
   date: b.date || nowIso().slice(0, 10), published: b.published !== false,
+  auto_seo: b.auto_seo !== false,
+  meta_title: b.meta_title || "", meta_description: b.meta_description || "",
+  keywords: Array.isArray(b.keywords) ? b.keywords : [], social_caption: b.social_caption || "",
 });
+
+// Auto-fill SEO on save when enabled and fields are blank (never blocks the save).
+async function applyAutoSeo(data) {
+  if (!data.auto_seo) return data;
+  if (data.meta_title && data.meta_description) return data; // respect manual input
+  try {
+    const seo = await generateSeo({ kind: `${data.category || "blog"} post`, title: data.title, body: data.content || data.excerpt });
+    return {
+      ...data,
+      meta_title: data.meta_title || seo.meta_title,
+      meta_description: data.meta_description || seo.meta_description,
+      keywords: (data.keywords && data.keywords.length) ? data.keywords : seo.keywords,
+      social_caption: data.social_caption || seo.social_caption,
+      seo_generated_at: seo.generated_at,
+    };
+  } catch (e) { console.warn("[seo] auto-generate skipped:", e.message); return data; }
+}
 r.post("/admin/posts", requireAdmin, wrap(async (req, res) => {
   const db = await getDb();
-  const data = postDefaults(req.body || {});
+  let data = postDefaults(req.body || {});
+  data = await applyAutoSeo(data);
   const id = uuid();
   if (await db.collection("posts").findOne({ slug: data.slug })) data.slug = `${data.slug}-${id.slice(0, 6)}`;
   const doc = { ...data, id, created_at: nowIso(), updated_at: nowIso() };
@@ -827,11 +886,22 @@ r.put("/admin/posts/:id", requireAdmin, wrap(async (req, res) => {
   const db = await getDb();
   const existing = await db.collection("posts").findOne({ id: req.params.id }, { projection: { _id: 0 } });
   if (!existing) return res.status(404).json({ detail: "Post not found" });
-  const data = postDefaults(req.body || {});
+  let data = postDefaults(req.body || {});
+  data = await applyAutoSeo(data);
   const doc = { ...data, id: req.params.id, created_at: existing.created_at || nowIso(), updated_at: nowIso() };
   await db.collection("posts").replaceOne({ id: req.params.id }, { ...doc });
   pingIndexNow([`/insights/${doc.slug}`, "/insights"]);
   res.json(doc);
+}));
+
+// On-demand SEO generation for the admin "Generate with AI" button (preview before save).
+r.post("/admin/seo/generate", requireAdmin, wrap(async (req, res) => {
+  const b = req.body || {};
+  if (!b.title && !b.body) return res.status(400).json({ detail: "Provide a title or body to generate SEO" });
+  try {
+    const seo = await generateSeo({ kind: b.kind || "blog post", title: b.title || "", body: b.body || "", extra: b.extra || "" });
+    res.json(seo);
+  } catch (e) { res.status(502).json({ detail: e.message || "SEO generation failed" }); }
 }));
 r.delete("/admin/posts/:id", requireAdmin, wrap(async (req, res) => {
   const db = await getDb();
@@ -898,6 +968,7 @@ const promoDefaults = (b) => {
   return {
     title: b.title, message: b.message || "", image: b.image || "",
     platforms, scheduled_at: b.scheduled_at || "",
+    project: b.project || "", lead_goal: Number(b.lead_goal) || 0,
     status: ["draft", "scheduled", "posted", "failed"].includes(b.status) ? b.status : "draft",
     insights,
   };
@@ -931,6 +1002,96 @@ r.delete("/admin/promotions/:id", requireAdmin, wrap(async (req, res) => {
   const del = await db.collection("promotions").deleteOne({ id: req.params.id });
   if (!del.deletedCount) return res.status(404).json({ detail: "Promotion not found" });
   res.json({ success: true });
+}));
+
+// Promotion vs lead-generation comparison. Attributes leads to each campaign by
+// matching project (when set) within the campaign's active window, and combines
+// with per-platform reach/clicks/spend to compute cost-per-lead.
+r.get("/admin/promotions/leads-comparison", requireAdmin, wrap(async (req, res) => {
+  const db = await getDb();
+  const promos = await db.collection("promotions").find({}, { projection: { _id: 0 } }).toArray();
+  const leads = await db.collection("leads").find({}, { projection: { _id: 0 } }).toArray();
+  const norm = (s) => String(s || "").toLowerCase().trim();
+  const rows = promos.map((p) => {
+    const since = p.scheduled_at ? new Date(p.scheduled_at).getTime() : (p.created_at ? new Date(p.created_at).getTime() : 0);
+    const projKey = norm(p.project);
+    const attributed = leads.filter((l) => {
+      const t = l.created_at ? new Date(l.created_at).getTime() : 0;
+      if (t < since) return false;
+      if (l.campaign && norm(l.campaign) === norm(p.id)) return true; // explicit tag wins
+      if (!projKey) return true; // campaign not tied to a project => all leads in window
+      return norm(l.project) === projKey;
+    });
+    const ins = p.insights || {};
+    const totals = Object.values(ins).reduce((t, v) => ({
+      reach: t.reach + (Number(v.reach) || 0),
+      clicks: t.clicks + (Number(v.clicks) || 0),
+      spend: t.spend + (Number(v.spend) || 0),
+      platform_leads: t.platform_leads + (Number(v.leads) || 0),
+    }), { reach: 0, clicks: 0, spend: 0, platform_leads: 0 });
+    const leadCount = attributed.length;
+    return {
+      id: p.id, title: p.title, project: p.project || "", status: p.status,
+      scheduled_at: p.scheduled_at, platforms: p.platforms || [], lead_goal: p.lead_goal || 0,
+      reach: totals.reach, clicks: totals.clicks, spend: totals.spend,
+      platform_leads: totals.platform_leads,
+      leads: leadCount,
+      cost_per_lead: totals.spend > 0 && leadCount > 0 ? Math.round((totals.spend / leadCount) * 100) / 100 : null,
+      conversion_rate: totals.clicks > 0 ? Math.round((leadCount / totals.clicks) * 1000) / 10 : null,
+    };
+  });
+  rows.sort((a, b) => b.leads - a.leads);
+  const summary = rows.reduce((t, r2) => ({
+    reach: t.reach + r2.reach, clicks: t.clicks + r2.clicks, spend: t.spend + r2.spend, leads: t.leads + r2.leads,
+  }), { reach: 0, clicks: 0, spend: 0, leads: 0 });
+  res.json({ rows, summary });
+}));
+
+// -------- Instagram -> Social blog auto-import (with auto-SEO) --------
+// Pulls the connected Instagram Business account's recent posts and saves any
+// new ones as published "Social" blog entries, each with AI-generated SEO.
+// Idempotent: de-duplicated by instagram_id so re-running never creates copies.
+async function importInstagramPosts({ limit = 25, withSeo = true } = {}) {
+  const media = await integrations.getInstagramMedia({ limit });
+  if (!media.length) return { configured: integrations.metaInstagramConfigured(), imported: 0, skipped: 0 };
+  const db = await getDb();
+  let imported = 0, skipped = 0;
+  for (const m of media) {
+    const exists = await db.collection("posts").findOne({ instagram_id: m.id }, { projection: { _id: 1 } });
+    if (exists) { skipped++; continue; }
+    const caption = (m.caption || "").trim();
+    const firstLine = caption.split("\n").map((s) => s.trim()).find(Boolean) || "Homeland Group on Instagram";
+    const title = firstLine.replace(/#[^\s#]+/g, "").trim().slice(0, 90) || "Homeland Group on Instagram";
+    const base = slugify(title) || `instagram-${m.id}`;
+    let slug = base;
+    if (await db.collection("posts").findOne({ slug }, { projection: { _id: 1 } })) slug = `${base}-${String(m.id).slice(-6)}`;
+    let seo = { meta_title: "", meta_description: "", keywords: [], social_caption: caption.slice(0, 400) };
+    if (withSeo) { try { seo = await generateSeo({ kind: "Instagram social post", title, body: caption }); } catch (e) { console.warn("[instagram] seo skipped:", e.message); } }
+    const doc = {
+      id: uuid(), title, slug, category: "Social",
+      excerpt: caption.replace(/\s+/g, " ").trim().slice(0, 180),
+      content: caption, cover_image: m.image || "", author: "Homeland Group",
+      date: (m.timestamp || nowIso()).slice(0, 10), published: true,
+      source: "instagram", instagram_id: m.id, permalink: m.permalink || "",
+      auto_seo: true, meta_title: seo.meta_title, meta_description: seo.meta_description,
+      keywords: seo.keywords, social_caption: seo.social_caption,
+      created_at: nowIso(), updated_at: nowIso(),
+    };
+    await db.collection("posts").insertOne({ ...doc });
+    imported++;
+  }
+  if (imported) pingIndexNow(["/insights"]);
+  console.log(`[instagram] import: ${imported} new, ${skipped} existing`);
+  return { configured: true, imported, skipped, total: media.length };
+}
+r.post("/admin/instagram/import", requireAdmin, wrap(async (req, res) => {
+  if (!integrations.metaInstagramConfigured()) {
+    return res.status(409).json({ detail: "Instagram is not connected yet. Add your Meta/Instagram credentials to enable auto-import." });
+  }
+  try {
+    const result = await importInstagramPosts({ limit: Number(req.body?.limit) || 25, withSeo: req.body?.seo !== false });
+    res.json(result);
+  } catch (e) { res.status(502).json({ detail: e.message || "Instagram import failed" }); }
 }));
 
 // -------- Admin: build history / "What's New" (editable public changelog) --------
@@ -1163,6 +1324,7 @@ function injectMeta(html, meta) {
     else out = out.replace(/<\/head>/i, `    <meta ${attr}="${key}" content="${val}" />\n</head>`);
   };
   setMeta("name", "description", desc);
+  if (meta.keywords && meta.keywords.length) setMeta("name", "keywords", escAttr(meta.keywords.join(", ")));
   setMeta("property", "og:title", title);
   setMeta("property", "og:description", desc);
   setMeta("property", "og:url", url);
@@ -1341,10 +1503,11 @@ if (fs.existsSync(path.join(FRONTEND_BUILD, "index.html"))) {
         const post = await db.collection("posts").findOne({ slug: postMatch[1] });
         if (post) {
           const html = injectMeta(baseHtml(), {
-            title: `${post.title} | ${SITE_NAME}`,
-            description: post.excerpt || post.content,
+            title: post.meta_title ? `${post.meta_title}` : `${post.title} | ${SITE_NAME}`,
+            description: post.meta_description || post.excerpt || post.content,
             url: canonical,
             image: post.cover_image,
+            keywords: post.keywords,
           });
           const article = {
             "@context": "https://schema.org",
@@ -1430,6 +1593,20 @@ function startBackgroundServices() {
     console.log("[promotions] in-process scheduler active (every 15 min)");
   } catch (e) {
     console.error("[promotions] scheduler not started:", e.message);
+  }
+
+  // In-process Instagram -> Social blog importer (hourly). Only does work when
+  // Instagram credentials are present; otherwise it is a harmless no-op.
+  try {
+    const cron = require("node-cron");
+    cron.schedule("7 * * * *", async () => {
+      if (!integrations.metaInstagramConfigured()) return;
+      try { await importInstagramPosts({ limit: 25 }); }
+      catch (e) { console.error("[instagram] scheduled import failed:", e.message); }
+    });
+    console.log("[instagram] auto-import scheduler active (hourly, when connected)");
+  } catch (e) {
+    console.error("[instagram] scheduler not started:", e.message);
   }
 }
 

@@ -69,6 +69,30 @@ async function publishInstagram({ imageUrl, caption = "" }) {
   return { containerId: container.id, mediaId: published.id };
 }
 
+// Read the connected Instagram Business account's recent media (for auto-import
+// into the website's Social feed). Returns [] when IG is not configured.
+async function getInstagramMedia({ limit = 25 } = {}) {
+  if (!metaInstagramConfigured()) return [];
+  const igId = process.env.META_IG_USER_ID;
+  const token = process.env.META_PAGE_ACCESS_TOKEN;
+  const data = await graphCall(`/${igId}/media`, {
+    method: "GET",
+    params: {
+      fields: "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp",
+      limit: String(Math.min(Math.max(limit, 1), 50)),
+      access_token: token,
+    },
+  });
+  return (data.data || []).map((m) => ({
+    id: m.id,
+    caption: m.caption || "",
+    media_type: m.media_type,
+    image: m.media_type === "VIDEO" ? (m.thumbnail_url || m.media_url) : m.media_url,
+    permalink: m.permalink,
+    timestamp: m.timestamp,
+  }));
+}
+
 // Read insights for a published post and normalise to {reach, clicks, raw}.
 async function getMetaInsights(platform, postId) {
   const token = process.env.META_PAGE_ACCESS_TOKEN;
@@ -229,6 +253,7 @@ module.exports = {
   META_VERSION,
   metaFacebookConfigured, metaInstagramConfigured,
   publishFacebookPhoto, publishInstagram, getMetaInsights,
+  getInstagramMedia,
   googleConfigured, getSearchConsole, getBusinessProfile,
   platformStatus, publishToPlatform,
 };

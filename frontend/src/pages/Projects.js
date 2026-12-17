@@ -47,7 +47,7 @@ export default function Projects() {
         description="Explore Homeland Group's premium residential, commercial and mixed-use developments across Mohali, Chandigarh and Punjab — including Homeland Regalia, CP67, Homeland Heights, Global Park and Infinia."
       />
       <div className="container-lux">
-        <SectionHeading kicker="Portfolio" title="Our Projects" subtitle="Discover premium residential, commercial and mixed-use developments across Punjab and the Tricity." />
+        <SectionHeading as="h1" kicker="Portfolio" title="Our Projects" subtitle="Discover premium residential, commercial and mixed-use developments across Punjab and the Tricity." />
 
         <div className="mt-10 rounded-2xl bg-glass hairline p-4 sm:p-5 sticky top-24 z-30">
           <div className="grid grid-cols-1 md:grid-cols-5 gap-3">

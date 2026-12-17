@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Plus, Pencil, Trash2, Loader2, Eye, EyeOff } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, Eye, EyeOff, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { adminGetPosts, adminCreatePost, adminUpdatePost, adminDeletePost } from "@/lib/api";
+import { adminGetPosts, adminCreatePost, adminUpdatePost, adminDeletePost, adminGenerateSeo } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import FileUpload from "@/components/FileUpload";
 
-const EMPTY = { title: "", category: "Blog", excerpt: "", content: "", cover_image: "", author: "Homeland Group", date: "", published: true };
+const EMPTY = { title: "", category: "Blog", excerpt: "", content: "", cover_image: "", author: "Homeland Group", date: "", published: true, auto_seo: true, meta_title: "", meta_description: "", keywords: [], social_caption: "" };
 const cls = "w-full rounded-lg bg-[color:var(--lux-charcoal)] border border-[color:var(--border-hairline)] px-3 py-2.5 text-sm text-ivory placeholder:text-[color:var(--lux-ivory)]/40 focus:outline-none focus:ring-2 focus:ring-[rgba(212,175,55,0.35)]";
 const lbl = "text-xs text-platinum mb-1 block";
 
@@ -16,13 +16,24 @@ export default function AdminBlog() {
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY);
   const [saving, setSaving] = useState(false);
+  const [genning, setGenning] = useState(false);
 
   const load = useCallback(() => adminGetPosts().then(setList).catch(() => toast.error("Failed to load")), []);
   useEffect(() => { load(); }, [load]);
 
   const openCreate = () => { setEditing(null); setForm(EMPTY); setOpen(true); };
-  const openEdit = (p) => { setEditing(p); setForm({ ...EMPTY, ...p }); setOpen(true); };
+  const openEdit = (p) => { setEditing(p); setForm({ ...EMPTY, ...p, keywords: p.keywords || [] }); setOpen(true); };
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+
+  const genSeo = async () => {
+    if (!form.title && !form.content) { toast.error("Add a title or content first"); return; }
+    setGenning(true);
+    try {
+      const seo = await adminGenerateSeo({ kind: `${form.category || "Blog"} post`, title: form.title, body: form.content || form.excerpt });
+      setForm((f) => ({ ...f, meta_title: seo.meta_title, meta_description: seo.meta_description, keywords: seo.keywords || [], social_caption: seo.social_caption }));
+      toast.success("SEO generated with AI");
+    } catch { toast.error("SEO generation failed"); } finally { setGenning(false); }
+  };
 
   const save = async () => {
     if (!form.title) { toast.error("Title is required"); return; }
@@ -81,6 +92,20 @@ export default function AdminBlog() {
             <FileUpload label="Cover Image (upload or URL)" value={form.cover_image} onChange={(v) => set("cover_image", v)} testid="admin-post-cover" />
             <div><label className={lbl}>Excerpt</label><textarea rows={2} className={cls} value={form.excerpt} onChange={(e) => set("excerpt", e.target.value)} /></div>
             <div><label className={lbl}>Content (paragraphs separated by new lines)</label><textarea rows={8} className={cls} value={form.content} onChange={(e) => set("content", e.target.value)} /></div>
+
+            {/* SEO block */}
+            <div className="rounded-xl border border-[color:var(--border-hairline)] bg-[rgba(212,175,55,0.04)] p-4 space-y-3" data-testid="admin-post-seo">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2"><Sparkles className="h-4 w-4 text-gold" /><span className="text-sm font-semibold text-ivory">SEO & Social</span></div>
+                <button type="button" onClick={genSeo} disabled={genning} data-testid="admin-post-genseo" className="inline-flex items-center gap-1.5 rounded-lg bg-[rgba(212,175,55,0.1)] px-3 py-1.5 text-xs font-medium text-gold hover:bg-[rgba(212,175,55,0.2)] disabled:opacity-60">{genning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Generate with AI</button>
+              </div>
+              <label className="flex items-center gap-2 text-xs text-[color:var(--lux-ivory)]/70 cursor-pointer"><input type="checkbox" checked={form.auto_seo !== false} onChange={(e) => set("auto_seo", e.target.checked)} className="accent-[color:var(--lux-gold)]" data-testid="admin-post-autoseo" /> Auto-generate SEO on save when these fields are blank</label>
+              <div><label className={lbl}>Meta title <span className="text-[color:var(--lux-ivory)]/40">({(form.meta_title || "").length}/60)</span></label><input className={cls} value={form.meta_title} onChange={(e) => set("meta_title", e.target.value)} data-testid="admin-post-metatitle" placeholder="Auto-filled by AI if left blank" /></div>
+              <div><label className={lbl}>Meta description <span className="text-[color:var(--lux-ivory)]/40">({(form.meta_description || "").length}/160)</span></label><textarea rows={2} className={cls} value={form.meta_description} onChange={(e) => set("meta_description", e.target.value)} data-testid="admin-post-metadesc" placeholder="Auto-filled by AI if left blank" /></div>
+              <div><label className={lbl}>Keywords (comma separated)</label><input className={cls} value={(form.keywords || []).join(", ")} onChange={(e) => set("keywords", e.target.value.split(",").map((s) => s.trim()).filter(Boolean))} data-testid="admin-post-keywords" /></div>
+              <div><label className={lbl}>Social caption</label><textarea rows={2} className={cls} value={form.social_caption} onChange={(e) => set("social_caption", e.target.value)} data-testid="admin-post-social" placeholder="Caption + hashtags for Instagram / Facebook" /></div>
+            </div>
+
             <label className="flex items-center gap-2 text-sm text-ivory cursor-pointer"><input type="checkbox" checked={form.published} onChange={(e) => set("published", e.target.checked)} className="accent-[color:var(--lux-gold)]" /> Published (visible on site)</label>
           </div>
           <div className="flex justify-end gap-3 mt-6">
