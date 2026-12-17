@@ -25,7 +25,7 @@ export default function Insights() {
         description="Project updates, industry insights and press coverage from Homeland Group — your guide to real estate in Mohali, Chandigarh and the Tricity."
       />
       <div className="container-lux">
-        <SectionHeading kicker="Insights" title="News, Media & Blog" subtitle="Project updates, industry insights and press coverage from Homeland Group." />
+        <SectionHeading as="h1" kicker="Insights" title="News, Media & Blog" subtitle="Project updates, industry insights and press coverage from Homeland Group." />
 
         <div className="mt-8 flex flex-wrap gap-2">
           {CATS.map((c) => (

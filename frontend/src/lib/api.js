@@ -81,6 +81,11 @@ export const adminPublishPromotion = (id) => client.post(`/admin/promotions/${id
 export const adminRefreshPromotionInsights = (id) => client.post(`/admin/promotions/${id}/refresh-insights`).then((r) => r.data);
 export const adminSearchConsole = (days = 28) => client.get("/admin/insights/search-console", { params: { days } }).then((r) => r.data);
 export const adminBusinessProfile = () => client.get("/admin/insights/business-profile").then((r) => r.data);
+
+// ---- AI SEO + lead comparison + Instagram import ----
+export const adminGenerateSeo = (payload) => client.post("/admin/seo/generate", payload).then((r) => r.data);
+export const adminPromotionsLeadsComparison = () => client.get("/admin/promotions/leads-comparison").then((r) => r.data);
+export const adminImportInstagram = (limit = 25) => client.post("/admin/instagram/import", { limit }).then((r) => r.data);
 export const adminAiDesign = (prompt) => client.post("/admin/ai/design", { prompt }).then((r) => r.data);
 
 // ---- Sync & health ----

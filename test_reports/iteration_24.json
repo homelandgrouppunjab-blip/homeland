@@ -1,0 +1,29 @@
+{
+  "summary": "Tested new features end-to-end. Backend (admin login, AI SEO generate, auto-SEO on post create, post update persistence, promotions leads-comparison with cost-per-lead, instagram 409, sync 409, auth guard) all pass. Admin Blog and Promotions UI render and wire correctly. Public pages have exactly one h1 EXCEPT the home page (0 h1).",
+  "backend_issues": {"critical_bugs": [], "flaky_endpoints": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "HeroSlider (Home /)", "issue": "Home page renders 0 <h1>. HeroSlider only renders <h1> when project has no logo_image; with logo_image it renders LogoPlaque (no h1). Violates single-H1 requirement on '/'.", "selector": "[data-testid=hero-slider]", "fix_priority": "HIGH"},
+      {"component": "AdminPromotions Metric", "issue": "Spend prefix showed literal '\\u20B9' because JSX attribute string doesn't process escapes. FIXED by testing agent (prefix={\"\\u20B9\"} lines 225/243); verified shows rupee sign.", "selector": "Metric prefix", "fix_priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "passed_tests": [
+    "Admin login + bad login 401 + unauth 401",
+    "POST /api/admin/seo/generate live LLM returns meta_title/meta_description/keywords/social_caption; 400 on empty",
+    "Create post with auto_seo fills meta fields; PUT persists manual SEO fields",
+    "leads-comparison: leads>=1, cost_per_lead=10000, conversion 1%, summary present",
+    "Instagram import 409 and sync/run 409 (graceful); UI toast shows not-connected message",
+    "Admin Blog dialog shows SEO & Social block; Generate with AI fills all four fields; save persists",
+    "Admin Promotions: comparison table, Import Instagram button, project selector, lead goal; campaign saved with project+goal",
+    "No runtime errors on all admin pages",
+    "Exactly one h1 on /projects,/insights,/vision,/locations,/contact,/rera,/brochures,/whats-new,/projects/cp67,/insights/:slug"
+  ],
+  "test_report_links": ["/app/backend_test.py"],
+  "action_item_for_main_agent": "Fix home page '/' having zero <h1>: in /app/frontend/src/components/HeroSlider.js, when p.logo_image is set add an <h1 className='sr-only'>{p.name}</h1> (or make LogoPlaque wrap in h1) so exactly one h1 is always present. Rebuild frontend if serving from build.",
+  "updated_files": ["/app/frontend/src/pages/admin/AdminPromotions.js", "/app/backend_test.py"],
+  "success_percentage": "backend 100%, frontend ~90%",
+  "should_call_test_agent_after_fix": "false",
+  "should_main_agent_test_itself": "true"
+}

@@ -32,7 +32,7 @@ export default function Rera() {
         } : undefined}
       />
       <div className="container-lux">
-        <SectionHeading kicker="Transparency" title="RERA & FAQ" subtitle="Every Homeland project is RERA-registered. Find all registration numbers and answers to common questions below." />
+        <SectionHeading as="h1" kicker="Transparency" title="RERA & FAQ" subtitle="Every Homeland project is RERA-registered. Find all registration numbers and answers to common questions below." />
 
         <div className="mt-10 rounded-2xl hairline bg-glass overflow-hidden" data-testid="rera-table">
           <div className="overflow-x-auto">

@@ -40,6 +40,7 @@ export default function Home() {
         path="/"
         description="Homeland Group is one of North India's most trusted real estate developers, crafting iconic RERA-registered residential and commercial landmarks across Mohali, Chandigarh and Punjab — from luxury apartments and sky villas to premium showrooms and office spaces."
       />
+      <h1 className="sr-only">Homeland Group — Luxury RERA-Registered Real Estate in Mohali, Chandigarh &amp; Punjab</h1>
       <HeroSlider projects={sliderProjects} />
 
       {/* Intro / History */}

@@ -20,7 +20,7 @@ export default function Locations() {
         description="Explore Homeland Group developments on the map across Mohali, New Chandigarh, Amritsar, Kasauli and Goa — prime addresses with world-class connectivity."
       />
       <div className="container-lux">
-        <SectionHeading kicker="Locations" title="Our Presence Across the Tricity" subtitle="Explore Homeland developments across Mohali, New Chandigarh, Amritsar and beyond." />
+        <SectionHeading as="h1" kicker="Locations" title="Our Presence Across the Tricity" subtitle="Explore Homeland developments across Mohali, New Chandigarh, Amritsar and beyond." />
         <div className="mt-10 grid lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2">
             <ProjectMap points={projects} height="600px" zoom={9} onSelect={setSelected} />

@@ -76,8 +76,15 @@ function keyValue(doc) {
 // Run a single full mirror pass. Returns a per-collection summary.
 async function syncOnce() {
   if (running) { log("skip: a sync is already running"); return { skipped: true }; }
-  const mdb0 = process.env.MONGO_URL ? undefined : null;
-  if (mdb0 === null) return { disabled: true };
+  // Hard guard: the mirror may overwrite MySQL (the source of truth for content
+  // and self-hosted images), so it NEVER runs — not even from the admin "Sync"
+  // button or the interval timer — unless the operator explicitly opts in with
+  // MONGO_SYNC_ENABLED=1. This prevents a leftover MONGO_URL from reverting
+  // admin edits and breaking images.
+  if (!mirrorEnabled()) {
+    log("syncOnce blocked: mirror is OFF (opt-in). Set MONGO_SYNC_ENABLED=1 to allow a Mongo->MySQL pull.");
+    return { disabled: true, reason: "Mongo mirror is off (opt-in). MySQL is the source of truth. Set MONGO_SYNC_ENABLED=1 only if you deliberately want to pull from MongoDB." };
+  }
 
   running = true;
   const started = Date.now();

@@ -1,26 +1,34 @@
 [
   {
-    "content": "Build editable admin-only Build Log / What's New (backend CRUD + admin page + public page reads from DB)",
+    "content": "Backend: AI auto-SEO engine (helper + /admin/seo/generate + auto-run on post save + meta in crawler)",
     "status": "completed"
   },
   {
-    "content": "Meta integration adapter (publish FB/IG + insights) wired into scheduler + admin UI, env-gated",
+    "content": "Backend: lead attribution + promotion 'project' field + /admin/promotions/leads-comparison",
     "status": "completed"
   },
   {
-    "content": "Google Search Console + Business Profile read-only insights (admin panel), rank-tracking caveat shown",
+    "content": "Frontend: AdminBlog Generate-SEO button + SEO fields + auto-SEO toggle",
     "status": "completed"
   },
   {
-    "content": "Verify new admin UI (Build Log + Promotions integrations) with testing agent",
-    "status": "in_progress"
-  },
-  {
-    "content": "Rebuild Hostinger ZIP with all new code",
+    "content": "Frontend: AdminPromotions project selector + Lead Generation comparison table + Instagram import",
     "status": "completed"
   },
   {
-    "content": "Request Meta + Google credentials from user (secure card)",
-    "status": "pending"
+    "content": "Instagram -> Social blog auto-import (hourly + manual) with auto-SEO",
+    "status": "completed"
+  },
+  {
+    "content": "H1 + meta description operational on all public pages",
+    "status": "completed"
+  },
+  {
+    "content": "Fix: hardened Mongo sync so editing projects never loses data/images",
+    "status": "completed"
+  },
+  {
+    "content": "Test (iteration_24) + rebuild Hostinger ZIP",
+    "status": "completed"
   }
 ]

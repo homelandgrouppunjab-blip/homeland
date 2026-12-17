@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Pencil, Trash2, Loader2, CalendarClock, BarChart3, Link2, Send, RefreshCw, Search, CheckCircle2, XCircle } from "lucide-react";
+import { Plus, Pencil, Trash2, Loader2, CalendarClock, BarChart3, Link2, Send, RefreshCw, Search, CheckCircle2, XCircle, Instagram, Users, Target } from "lucide-react";
 import { toast } from "sonner";
 import {
   adminGetPromotions, adminCreatePromotion, adminUpdatePromotion, adminDeletePromotion,
   adminIntegrationsStatus, adminPublishPromotion, adminRefreshPromotionInsights,
   adminSearchConsole, adminBusinessProfile,
+  adminPromotionsLeadsComparison, adminImportInstagram, adminGetProjects,
 } from "@/lib/api";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -30,7 +31,7 @@ const STATUS_STYLE = {
   failed: "bg-red-500/15 text-red-300",
 };
 const emptyInsights = () => PLATFORMS.reduce((m, p) => { m[p.key] = { reach: 0, clicks: 0, leads: 0, spend: 0 }; return m; }, {});
-const EMPTY = { title: "", message: "", image: "", platforms: [], scheduled_at: "", status: "draft", insights: emptyInsights() };
+const EMPTY = { title: "", message: "", image: "", platforms: [], scheduled_at: "", status: "draft", project: "", lead_goal: "", insights: emptyInsights() };
 
 const cls = "w-full rounded-lg bg-[color:var(--lux-charcoal)] border border-[color:var(--border-hairline)] px-3 py-2.5 text-sm text-ivory placeholder:text-[color:var(--lux-ivory)]/40 focus:outline-none focus:ring-2 focus:ring-[rgba(212,175,55,0.35)]";
 const lbl = "text-xs text-platinum mb-1 block";
@@ -45,10 +46,25 @@ export default function AdminPromotions() {
   const [status, setStatus] = useState(null);      // platform connection status
   const [busyId, setBusyId] = useState("");          // card-level action in progress
   const [google, setGoogle] = useState({ sc: null, gbp: null, loading: false });
+  const [leadComp, setLeadComp] = useState({ rows: [], summary: null });
+  const [projects, setProjects] = useState([]);
+  const [importing, setImporting] = useState(false);
 
   const load = useCallback(() => adminGetPromotions().then(setList).catch(() => toast.error("Failed to load promotions")), []);
-  useEffect(() => { load(); }, [load]);
-  useEffect(() => { adminIntegrationsStatus().then(setStatus).catch(() => {}); }, []);
+  const loadLeadComp = useCallback(() => adminPromotionsLeadsComparison().then(setLeadComp).catch(() => {}), []);
+  useEffect(() => { load(); loadLeadComp(); }, [load, loadLeadComp]);
+  useEffect(() => { adminIntegrationsStatus().then(setStatus).catch(() => {}); adminGetProjects().then(setProjects).catch(() => {}); }, []);
+
+  const importInstagram = async () => {
+    setImporting(true);
+    try {
+      const r = await adminImportInstagram(25);
+      toast.success(`Instagram import: ${r.imported} new, ${r.skipped} already in blog`);
+    } catch (e) {
+      const msg = e?.response?.data?.detail || "Instagram import failed";
+      toast.error(msg);
+    } finally { setImporting(false); }
+  };
 
   const loadGoogle = useCallback(() => {
     setGoogle((g) => ({ ...g, loading: true }));
@@ -120,7 +136,10 @@ export default function AdminPromotions() {
           <h1 className="font-display text-3xl text-ivory">Promotions</h1>
           <p className="text-sm text-[color:var(--lux-ivory)]/60 mt-1">Schedule multi-platform campaigns and compare how each channel performs.</p>
         </div>
-        <button onClick={openCreate} data-testid="admin-promo-create" className="inline-flex items-center gap-2 rounded-xl border gold-line bg-[rgba(212,175,55,0.08)] px-4 py-2.5 text-sm font-semibold text-gold hover:bg-[rgba(212,175,55,0.16)]"><Plus className="h-4 w-4" /> New Campaign</button>
+        <div className="flex items-center gap-2">
+          <button onClick={importInstagram} disabled={importing} data-testid="promo-import-instagram" title="Import latest Instagram posts into the Social blog" className="inline-flex items-center gap-2 rounded-xl bg-white/5 px-4 py-2.5 text-sm font-semibold text-ivory hover:text-gold disabled:opacity-60">{importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Instagram className="h-4 w-4" />} Import Instagram</button>
+          <button onClick={openCreate} data-testid="admin-promo-create" className="inline-flex items-center gap-2 rounded-xl border gold-line bg-[rgba(212,175,55,0.08)] px-4 py-2.5 text-sm font-semibold text-gold hover:bg-[rgba(212,175,55,0.16)]"><Plus className="h-4 w-4" /> New Campaign</button>
+        </div>
       </div>
 
       {/* Live connection status */}
@@ -203,11 +222,53 @@ export default function AdminPromotions() {
                 <Metric label="Reach" value={c.reach} />
                 <Metric label="Clicks" value={c.clicks} />
                 <Metric label="Leads" value={c.leads} />
-                <Metric label="Spend" value={c.spend} prefix="\u20B9" />
+                <Metric label="Spend" value={c.spend} prefix={"\u20B9"} />
               </div>
             </div>
           ))}
         </div>
+      </section>
+
+      {/* Lead generation comparison — campaign vs real enquiries */}
+      <section className="mt-8" data-testid="lead-comparison">
+        <div className="flex items-center justify-between gap-2 mb-4">
+          <div className="flex items-center gap-2"><Users className="h-5 w-5 text-gold" /><h2 className="font-display text-xl text-ivory">Promotion vs lead generation</h2></div>
+          <button onClick={loadLeadComp} data-testid="leadcomp-refresh" className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-3 py-1.5 text-xs text-ivory hover:text-gold"><RefreshCw className="h-3.5 w-3.5" /> Refresh</button>
+        </div>
+        {leadComp.summary && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+            <Metric label="Total reach" value={leadComp.summary.reach} />
+            <Metric label="Total clicks" value={leadComp.summary.clicks} />
+            <Metric label="Total leads" value={leadComp.summary.leads} />
+            <Metric label="Total spend" value={leadComp.summary.spend} prefix={"\u20B9"} />
+          </div>
+        )}
+        <div className="rounded-2xl bg-glass hairline overflow-x-auto">
+          <table className="w-full text-sm min-w-[640px]">
+            <thead>
+              <tr className="text-left text-[11px] uppercase tracking-wider text-[color:var(--lux-ivory)]/45 border-b border-[color:var(--border-hairline)]">
+                <th className="p-3">Campaign</th><th className="p-3">Project</th><th className="p-3 text-right">Reach</th><th className="p-3 text-right">Clicks</th><th className="p-3 text-right">Leads</th><th className="p-3 text-right">Conv. %</th><th className="p-3 text-right">Cost / lead</th>
+              </tr>
+            </thead>
+            <tbody>
+              {leadComp.rows.length === 0 && (
+                <tr><td colSpan={7} className="p-6 text-center text-[color:var(--lux-ivory)]/50">No campaigns yet. Create a campaign and attribute it to a project to track lead generation.</td></tr>
+              )}
+              {leadComp.rows.map((r) => (
+                <tr key={r.id} className="border-b border-[color:var(--border-hairline)]/50" data-testid={`leadcomp-row-${r.id}`}>
+                  <td className="p-3 text-ivory font-medium">{r.title}{r.lead_goal ? <span className="ml-2 text-[10px] text-[color:var(--lux-ivory)]/40 inline-flex items-center gap-0.5"><Target className="h-3 w-3" />{r.leads}/{r.lead_goal}</span> : null}</td>
+                  <td className="p-3 text-[color:var(--lux-ivory)]/70">{r.project || "—"}</td>
+                  <td className="p-3 text-right text-[color:var(--lux-ivory)]/80">{r.reach.toLocaleString()}</td>
+                  <td className="p-3 text-right text-[color:var(--lux-ivory)]/80">{r.clicks.toLocaleString()}</td>
+                  <td className="p-3 text-right text-gold font-semibold">{r.leads}</td>
+                  <td className="p-3 text-right text-[color:var(--lux-ivory)]/80">{r.conversion_rate != null ? `${r.conversion_rate}%` : "—"}</td>
+                  <td className="p-3 text-right text-[color:var(--lux-ivory)]/80">{r.cost_per_lead != null ? `\u20B9${r.cost_per_lead.toLocaleString()}` : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-2 text-[11px] text-[color:var(--lux-ivory)]/40">Leads are attributed to a campaign by project within its active window. Tie a campaign to a project below for precise tracking.</p>
       </section>
 
       {/* Campaign list */}
@@ -257,6 +318,19 @@ export default function AdminPromotions() {
                   <SelectContent className="bg-[color:var(--lux-charcoal)] border-[color:var(--border-hairline)] text-ivory">{STATUSES.map((s) => <SelectItem key={s} value={s} className="capitalize">{s}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <label className={lbl}>Attribute to project (for lead tracking)</label>
+                <Select value={form.project || "none"} onValueChange={(v) => set("project", v === "none" ? "" : v)}>
+                  <SelectTrigger className={cls} data-testid="promo-project"><SelectValue placeholder="No specific project" /></SelectTrigger>
+                  <SelectContent className="bg-[color:var(--lux-charcoal)] border-[color:var(--border-hairline)] text-ivory max-h-60">
+                    <SelectItem value="none">No specific project</SelectItem>
+                    {projects.map((p) => <SelectItem key={p.id} value={p.name}>{p.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div><label className={lbl}>Lead goal (optional)</label><input type="number" className={cls} value={form.lead_goal} onChange={(e) => set("lead_goal", e.target.value)} data-testid="promo-leadgoal" placeholder="e.g. 50" /></div>
             </div>
             <div>
               <label className={lbl}>Platforms *</label>

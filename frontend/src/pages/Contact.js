@@ -22,7 +22,7 @@ export default function Contact() {
         description="Get in touch with Homeland Group to book a site visit or enquire about luxury homes and commercial spaces in Mohali, Chandigarh and across Punjab. Call +91 90417 95879."
       />
       <div className="container-lux">
-        <SectionHeading align="center" kicker="Get in Touch" title="Enquire With Homeland" subtitle="Whether you're buying your dream home or investing in commercial space, our team is here to help." />
+        <SectionHeading as="h1" align="center" kicker="Get in Touch" title="Enquire With Homeland" subtitle="Whether you're buying your dream home or investing in commercial space, our team is here to help." />
 
         <div className="mt-14 grid lg:grid-cols-3 gap-8">
           <div className="space-y-4">

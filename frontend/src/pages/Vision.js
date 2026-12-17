@@ -22,7 +22,7 @@ export default function Vision() {
       />
       <section className="section-pad container-lux">
         <div className="max-w-3xl">
-          <SectionHeading kicker="Our Vision" title="Building the Future of Living" />
+          <SectionHeading as="h1" kicker="Our Vision" title="Building the Future of Living" />
           <p className="mt-6 font-display text-2xl sm:text-3xl text-ivory leading-snug">“{c?.vision_statement}”</p>
         </div>
         <div className="mt-12 grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
